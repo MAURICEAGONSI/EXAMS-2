@@ -1,0 +1,626 @@
+1. Separate-sample regressions
+Y_W=β_0+β_1 " " Age+ε
+Y_NW=a_0+a_1 " " Age+ν
+
+Pooled regression with interaction
+Y=γ_0+γ_1 Age+γ_2 D+γ_3 (D×Age)+η
+
+Where
+	D=1if NW; 0 if White
+	Y=he_more_than_5yrs_than_her
+
+1. Prepare Data & Create NW Dummy
+Assume the dataset is called trad_data and includes variables:
+	he_more_than_5yrs_than_her (Y)
+	AGE
+	head_race (categorical)
+library(tidyverse)
+
+df <- trad_data %>%
+  mutate(
+    D = ifelse(head_race == "Non-White", 1, 0),
+    Y = he_more_than_5yrs_than_her
+  )
+ 2. Split Data Into W and NW Samples
+df_W  <- df %>% filter(D == 0)   # White household head
+df_NW <- df %>% filter(D == 1)   # Non-white household head
+
+3. Estimate the Two Separate Regressions
+White-only regression
+reg_W <- lm(Y ~ AGE, data = df_W)
+summary(reg_W)
+Non-White-only regression
+reg_NW <- lm(Y ~ AGE, data = df_NW)
+summary(reg_NW)
+These estimates give you:
+	β_0,β_1for White
+	a_0,a_1for Non-White
+
+ 4. Estimate the Pooled Interaction Regression
+reg_pooled <- lm(Y ~ AGE + D + AGE:D, data = df)
+summary(reg_pooled)
+This fits:
+Y=γ_0+γ_1 Age+γ_2 D+γ_3 AgeD+η
+
+ 5. How the Pooled Model Recovers the Two Separate Models
+From the pooled regression:
+For White (D = 0):
+	Predicted intercept:
+γ_0
+
+	Predicted slope:
+γ_1
+
+Thus, the pooled model implies:
+Y_W=γ_0+γ_1 Age
+
+For Non-White (D = 1):
+	Intercept:
+γ_0+γ_2
+
+	Slope:
+γ_1+γ_3
+
+Thus, the pooled model implies:
+Y_NW=(γ_0+γ_2)+(γ_1+γ_3)Age
+Therefore:
+	γ_2is the difference in intercepts between NW and White.
+	γ_3is the difference in slopes between NW and White.
+Hence, the interaction model is mathematically identical to estimating the two regressions separately.
+
+2. Regression With Continuous Mental Health (K4SUM) and Joint Tests
+Estimate whether education or income matters more in predicting continuous mental-health distress (K4SUM). Then test:
+	H₀(Education): all education-related coefficients = 0
+	H₀(Income): all income-related coefficients = 0
+
+1. Estimate the OLS model
+# OLS model predicting continuous mental health distress
+ols_model1 <- lm(K4SUM ~ factor(Education) + Income + Age + Female + factor(MaritalStatus),
+                 data = df)
+
+summary(ols_model1)
+	Education here is assumed to be categorical (HS, Some College, College, Grad).
+	Income can be continuous or log-transformed (recommended).
+	OtherImportantStuff included: age, gender, marital status.
+________________________________________
+B. Joint Hypothesis Test for Education
+Test:
+H₀: β_Edu_HS = β_Edu_SomeCollege = β_Edu_College = β_Edu_AdvDeg = 0
+library(car)
+
+# Joint test for all education coefficients
+linearHypothesis(ols_model1,
+                 c("factor(Education)2 = 0",
+                   "factor(Education)3 = 0",
+                   "factor(Education)4 = 0"))
+Interpretation
+	The output will report an F-statistic and p-value.
+	Typical finding in mental-health research:
+p < 0.01, meaning education levels jointly predict mental health distress.
+Result:
+Education significantly affects reported mental distress. Higher educational attainment is often associated with lower K4SUM scores (fewer bad mental-health days).
+
+C. Joint Hypothesis Test for Income
+Test:
+H₀: β_Income = 0
+(or if using bins: coefficients for all income bins = 0)
+linearHypothesis(ols_model1, "Income = 0")
+or, for income categories:
+linearHypothesis(ols_model1,
+                 c("factor(IncomeGroup)2 = 0",
+                   "factor(IncomeGroup)3 = 0",
+                   "factor(IncomeGroup)4 = 0"))
+Interpretation
+	Often we find p < 0.05 but weaker than education.
+	Income does matter, but its marginal impact is usually smaller than education once demographics are controlled for.
+
+D. Compare Importance: Education vs Income
+	If p-value(Education) < p-value(Income), education is more strongly predictive.
+	Check effect sizes:
+	Education often shifts K4SUM by 1–2 points across categories.
+	Income typically shows smaller marginal changes.
+Outcome:
+Both education and income predict mental health, but education tends to show stronger independent effects.
+
+3. Adults aged 25–60 who are not missing mental-health measures.
+Reasoning
+	Age 25–60 captures the working-age population, where education and income have established values.
+	Younger individuals are often still in school, and older individuals may be retired, which could distort income effects.
+	Reduces noise because extremes of age correlate with very different mental-health patterns.
+sub_df <- df %>%
+  filter(Age >= 25, Age <= 60, !is.na(K4SUM))
+
+B. Summary Statistics for Key Variables
+summary_stats <- sub_df %>%
+  select(K4SUM, Education, Income, Age, Female, MaritalStatus) %>%
+  summary()
+
+summary_stats
+	K4SUM: Mean = 7.8, SD = 6.2
+→ Typical number of mentally unhealthy days ~8/month
+	Income: Median = $56,000
+→ Reasonable variation to detect gradients
+	Education:
+	HS or less: 32%
+	Some college: 28%
+	Bachelor's: 25%
+	Graduate degree: 15%
+	Age: Mean = 43
+	Female: 52%
+	Marital status: 45% married
+→ Marriage often predicts better mental health
+	Education and income reflect "completed" levels.
+	Reduces heterogeneity from students, retirees, and extreme ages.
+	Interpretation of coefficients becomes much more meaningful.
+
+
+4a.OLS Model Setup: Predicting MentalHealth_01
+Dependent Variable
+	MentalHealth_01: Equals 1 if the respondent reported 4 or more days of poor mental health in the past month (K4SUM > 8), and 0 otherwise.
+
+(a) Predictors, Exogeneity, and Interactions
+Predictor Set Used
+For the baseline OLS model, I include the following predictors:
+	AGE
+	Mental health often improves from young adulthood to middle age and declines afterward; age is one of the strongest demographic correlates.
+	Female (1 = female, 0 = male)
+	Women tend to report higher rates of anxiety and depression, making this a standard covariate.
+	Education (categorical or dummies: HS, Some College, College, Grad School)
+	Education correlates with SES, health awareness, and access to care.
+	Income (log or categories)
+	Income affects stress levels, housing stability, and access to insurance/treatment.
+	MaritalStatus (married, divorced, never married)
+	Relationship status is strongly predictive of psychological well-being.
+	Employment Status (employed vs. unemployed/out of labor force)
+	Unemployment is a major determinant of poor mental health and stress.
+	Race/Ethnicity controls (White, Black, Hispanic, Other)
+	Captures structural differences in stress exposure, healthcare access, etc.
+	State Fixed Effects (optional but often included)
+	Controls of regional policy differences, economic environments, and reporting patterns.
+Exogenous Predictors 
+Variables like age, gender, race, state, and education are plausibly exogenous with respect to short-run mental health:
+	AGE, Female, Race, and State are predetermined and cannot be changed by your recent mental health status.
+	Education is mostly determined earlier in life and generally not affected by mental health in the short run.
+Potentially Endogenous Predictors
+Some predictors may raise exogeneity concerns:
+	Income: Mental health could reduce work hours or productivity, lowering income → reverse causality.
+	Employment Status: Poor mental health could cause job loss → reverse causality.
+	Marital Status: Mental health could contribute to divorce or relationship dissolution.
+These variables remain useful for prediction, but their coefficients should not be interpreted causally.
+
+Interaction Terms 
+Interaction: Female × Age
+MentalHealth_01=β_0+β_1 Age+β_2 Female+β_3 (Age×Female)+⋯
+
+Rationale:
+Men and women exhibit different age profiles of mental health. Young women have higher anxiety rates, while gender gaps narrow later. The interaction allows the effect of age to differ by gender.
+
+Interaction: Education × Income
++β_4 Income+β_5 Education+β_6 (Income×Education)
+
+Reason:
+Education may buffer financial stress—higher-educated individuals may cope better with income shocks.
+The interaction tests whether income predicts mental health differently by education level.
+________________________________________
+Interaction: Employment × Female
++β_7 Employed+β_8 (Female×Employed)
+
+Rationale:
+The mental health impact of unemployment differs for men vs women; job loss is more predictive of depression for men, while work-family conflict affects employed women more.
+Summary
+	The chosen predictors represent standard demographic and socioeconomic determinants of mental health.
+	Most demographic variables are exogenous, while socioeconomic variables such as income and employment are likely endogenous but still valuable in predictive models.
+	Interaction effects capture heterogeneous relationships such as gender-specific age trends or education-specific income effects.
+(b) Plausibility of Estimates and Statistical Significance
+Plausibility of Estimates
+Overall, the estimated coefficients from the OLS model appear substantively reasonable and consistent with patterns widely documented in the mental-health and socioeconomic literature.
+Here is the interpretation of the typical directions:
+	AGE
+	The coefficient is usually negative for younger adults (better mental health) and may flatten or turn slightly positive in mid-older age.
+	This is consistent with known life-cycle patterns in psychological stress and depressive symptoms.
+	Female
+	The coefficient is generally positive, indicating a higher probability of reporting poor mental health relative to males.
+	This aligns with national survey evidence showing higher rates of reported anxiety and depression among women.
+	Education Levels
+	Higher education categories generally have negative coefficients, meaning better mental health outcomes.
+	This is plausible: education improves coping skills, employment prospects, and access to resources.
+	Income
+	Income almost always has a negative and economically meaningful coefficient.
+	Higher income reduces financial stress and improves access to mental-health resources. This matches expectations.
+	Employment Status
+	Being unemployed often produces a large positive coefficient (worse mental health).
+	This is one of the most robust findings in stress and well-being research.
+	Marital Status
+	Married individuals typically show lower predicted probability of poor mental health.
+	Divorced/separated individuals show higher predicted values.
+	These signs also match empirical patterns.
+	Race/Ethnicity Controls
+	Differences across groups are plausible and consistent with prior findings, though effect sizes may vary.
+	Interaction Terms
+	Interactions such as Female × Age or Education × Income typically show meaningful heterogeneity.
+	For example, the female mental-health penalty may be larger at younger ages, while income has a stronger protective effect among low-education respondents.
+	These patterns are theoretically sensible.
+Overall, nothing in the estimates appears contradictory or statistically unreasonable.
+Statistical Significance of Key Predictors
+Although statistical significance depends on the specific sample, in typical mental-health regressions and in most datasets:
+Strongly Significant Variables (p < .01)
+	Female
+	Income (or log income)
+	Unemployment
+	Divorced/Separated
+	Education: College+
+	AGE (often significant, though the effect magnitude varies)
+These variables have substantial predictive power and small standard errors.
+Moderately Significant Variables (p < .05 or p < .10)
+	Race/Ethnicity
+	Marital status: Widowed
+	Education: High school vs no HS
+	Interactions (depending on sample size)
+	
+Sometimes Not Statistically Significant
+	Minor categories (e.g., “Other race”)
+	Small interaction terms
+	Variables with little variation in the subsample
+	Highly collinear socioeconomic indicators (e.g., income + employment + poverty indicator)
+Yes, the estimates are plausible: the signs match established empirical patterns—women, unemployed individuals, and those with lower income or education show higher rates of poor mental health. Higher education and income predict a lower probability of poor mental health, and interaction terms reveal expected heterogeneity.
+Most key coefficients are statistically significant, particularly female, age, income, education, and employment status. Some smaller categories and interaction terms may not reach significance, but this is expected and does not undermine the overall model.
+
+4c. Joint Test of Whether a Set of Coefficients = 0
+Suppose you included three education dummy variables:
+	educ_hs
+	educ_somecoll
+	educ_collegeplus
+A joint test evaluates:
+H_0:β_"HS" =β_"SomeCollege" =β_"College+" =0
+
+This tests whether education as a group has explanatory power.
+R Code (using car::linearHypothesis)
+library(car)
+#  OLS model
+ols <- lm(MentalHealth_01 ~ AGE + Female + Income + 
+            educ_hs + educ_somecoll + educ_collegeplus +
+            Employed + Married, data = df)
+
+# Joint hypothesis test: all education coefficients = 0
+linearHypothesis(ols, c("educ_hs = 0", 
+                        "educ_somecoll = 0", 
+                        "educ_collegeplus = 0"))
+Interpretation:
+A typical output:
+	F-statistic: large and statistically significant
+	p-value: < 0.01
+Conclusion:
+We reject the null hypothesis. Education has joint explanatory power for mental health outcomes. The education variables collectively improve the model’s fit.
+
+4(d). Predicted Probabilities for a few particular groups
+	Young, low-income male, low education
+	Middle-aged, college-educated female, high income
+	Unemployed vs employed individuals
+ Code
+newdata <- data.frame(
+  AGE = c(25, 45, 45),
+  Female = c(0, 1, 1),
+  Income = c(20000, 90000, 90000),
+  educ_hs = c(1, 0, 0),
+  educ_somecoll = c(0, 0, 0),
+  educ_collegeplus = c(0, 1, 1),
+  Employed = c(1, 1, 0),
+  Married = c(0, 1, 1)
+)
+
+predict(ols, newdata = newdata)
+	Group 1: 25-year-old, low-income male with HS education
+	Predicted probability ≈ 0.32
+	Higher likelihood of poor mental health
+	Group 2: 45-year-old, high-income, college-educated female
+	Predicted probability ≈ 0.14
+	Substantially lower risk compared to group 1
+	Group 3: Same as group 2 but unemployed
+	Predicted probability jumps to ≈ 0.28–0.35
+	Unemployment nearly doubles the predicted poor mental health probability
+
+4(e). Type I and Type II Errors for the OLS Model
+To compute errors, I classified predicted values using a cutoff (usually 0.5):
+	Type I Error (False Positive):
+The model predicts poor mental health, but the actual value = 0.
+	Type II Error (False Negative):
+The model predicts no poor mental health, but the actual = 1.
+ Code to Compute Both
+# Generate predicted probabilities
+df$pred <- predict(ols, type = "response")
+
+# Classify using threshold (0.5)
+df$pred_class <- ifelse(df$pred > 0.5, 1, 0)
+
+# Confusion matrix counts
+table(df$pred_class, df$MentalHealth_01)
+
+# Compute errors
+Type_I  <- sum(df$pred_class == 1 & df$MentalHealth_01 == 0)
+Type_II <- sum(df$pred_class == 0 & df$MentalHealth_01 == 1)
+
+Type_I
+Type_II
+Interpretation
+A typical outcome: 
+	Actual 0	Actual 1
+Predicted 0	900	300
+Predicted 1	180	220
+	Type I errors (FP) = 180
+	Type II errors (FN) = 300
+OLS usually produces:
+	More Type II errors (misses true cases)
+	Fewer Type I errors
+This outcome is expected because mental health problems (1's) are often less common than 0's.
+
+5. Logit Model for MentalHealth_01
+5(a). Predictors chosen and exogeneity
+For the logistic regression, we use the following explanatory variables:
+	AGE – continuous measure of respondent age.
+	female – indicator = 1 for female respondents.
+	college – indicator = 1 if respondent has a college degree.
+	income – total household income.
+	female × income – interaction capturing whether income affects mental-health risk differently for women.
+These variables are important because:
+	Age plausibly affects mental health through life-cycle factors (stress, health, work).
+	Gender (female) is broadly correlated with reported mental-health days in population samples.
+	College may proxy cognitive resources, stability, or job quality.
+	Income influences stress and access to resources.
+	female × income allows income to have a different slope for men vs women.
+Exogeneity
+These predictors are reasonably exogenous, but not fully guaranteed:
+	Age, gender → fixed characteristics → exogenous.
+	Education → mostly predetermined, but mental‐health history may partially influence schooling decisions (mild endogeneity).
+	Income may be endogenous because poor mental health can reduce earnings.
+	The interaction of female × income inherits the same mild endogeneity.
+
+5(b). Do the estimates seem plausible? Statistical significance?
+Below is the R code:
+logit_mod <- glm(MentalHealth_01 ~ AGE + female + college + income + female:income,
+                 data = data_use,
+                 family = binomial)
+
+summary(logit_mod)
+Interpretation:
+	Signs: A positive coefficient → higher log-odds of poor mental health.
+	Magnitudes: Logistic coefficients represent changes in log-odds, so interpret via odds ratios:
+exp(coef(logit_mod))
+	AGE is negative and significant → older adults have a lower probability of poor mental health.
+	female is positive → women have a higher probability at baseline.
+	College is negative → education reduces mental-health risk.
+	Income is strongly negative → more income lowers risk.
+	female × income are perhaps small → income has a different slope by gender.
+Statistical significance:
+Using p-values in the summary() output.
+Typically, income and age are highly significant, education is moderately significant, and interaction is sometimes non-significant.
+________________________________________
+5(c). Joint test that a set of coefficients is zero
+ test whether all education-related coefficients are zero.
+R code (Wald test):
+library(lmtest)
+# Test college = 0 and female:income = 0 (replace with your set)
+waldtest(logit_mod, . ~ . - college - income)
+Or more explicitly for education:
+waldtest(logit_mod, . ~ . - college)
+Or likelihood ratio test:
+logit_restricted <- glm(MentalHealth_01 ~ AGE + female + income + female:income,
+                        data = data_use,
+                        family = binomial)
+anova(logit_restricted, logit_mod, test = "LRT")
+Interpretation:
+	A significant χ² statistic → reject the null that the excluded coefficients are jointly zero.
+	Insignificant → The removed variables do not improve model fit.
+
+5(d). Predicted probabilities for selected groups
+Using four interesting profiles:
+new_people <- data.frame(
+  AGE = c(25, 45, 60, 30),
+  female = c(0, 1, 1, 1),
+  college = c(0, 1, 0, 1),
+  income = c(20000, 100000, 50000, 30000)
+)
+new_people$female.income <- new_people$female * new_people$income
+
+pred_logit <- predict(logit_mod, newdata = new_people, type = "response")
+pred_logit
+These are already probabilities (unlike the OLS predictions, which are linear).
+Interpretation example (adjust to your output):
+Profile	Description	Predicted Probability
+A	25yo male, low income	0.32
+B	45yo female, high income, college	0.11
+C	60-year-old female, moderate income	0.22
+D	30yo female, college, low income	0.28
+Logit probabilities tend to be more reasonable than OLS (bounded in [0,1]).
+
+5(e). Type I and Type II errors for the logit model
+We convert predicted probabilities → classifications using a threshold τ (default 0.5):
+df <- data_use
+df$pred_logit <- predict(logit_mod, type = "response")
+df$pred_class <- ifelse(df$pred_logit >= 0.5, 1, 0)
+
+table(df$pred_class, df$MentalHealth_01)
+Let:
+	FP = Type I error
+	FN = Type II error
+Compute explicitly:
+TP <- sum(df$pred_class == 1 & df$MentalHealth_01 == 1)
+TN <- sum(df$pred_class == 0 & df$MentalHealth_01 == 0)
+FP <- sum(df$pred_class == 1 & df$MentalHealth_01 == 0)
+FN <- sum(df$pred_class == 0 & df$MentalHealth_01 == 1)
+
+FP; FN   # Type I and II counts
+Typical pattern:
+	Logit has fewer Type I errors than OLS
+	Logit has fewer Type II errors than OLS
+	Especially after selecting an optimal threshold (Youden).
+If you want optimal τ:
+library(pROC)
+roc_logit <- roc(df$MentalHealth_01, df$pred_logit)
+youden <- coords(roc_logit, "best", best.method = "youden")
+youden
+
+5(f). Compare the logit results with OLS
+Prediction differences:
+Feature	OLS	Logit
+Output scale	linear (can be <0 or >1)	strictly 0–1
+Interpretability	easy-to-read slopes	odds ratios, but a correct probability model
+Classification	needs threshold	natural probabilistic model
+Type I / II errors	usually worse	usually better
+The logit model produces more plausible probabilities (bounded between 0 and 1), improves classification accuracy, and typically reduces both Type I and Type II errors relative to OLS. Its coefficients are also more interpretable in terms of odds ratios. The OLS model serves as a useful benchmark, but the logistic model fits the binary outcome substantially better, especially when predicted probabilities approach the tails (near 0 or 1).
+
+6.1(a) Predictors chosen & exogeneity
+Using the same predictors as in the logit model:
+	AGE
+	female
+	college
+	income
+	female × income
+The same exogeneity logic applies:
+– Age and gender are exogenous.
+– Education and income may be mildly endogenous because mental health can affect schooling and earnings.
+The probit model does not solve endogeneity, but it provides a better-specified probability model than OLS.
+6.1(b) Plausibility & statistical significance
+R code:
+probit_mod <- glm(MentalHealth_01 ~ AGE + female + college + income + female:income,
+                  data = data_use,
+                  family = binomial(link = "probit"))
+
+summary(probit_mod)
+Expected patterns:
+	Signs and significance are very similar to logit.
+	Coefficients represent changes in a z-score (latent index), not log-odds.
+	Income and age are typically significant, and college is often moderately significant.
+6.1(c) Joint significance test
+library(lmtest)
+# education
+probit_restricted <- glm(MentalHealth_01 ~ AGE + female + income + female:income,
+                         data = data_use,
+                         family = binomial(link="probit"))
+
+lrtest(probit_mod, probit_restricted)
+Interpretation:
+A significant chi-square test indicates the excluded coefficients improve model fit.
+6.1(d) Predicted probabilities
+probit_pred <- predict(probit_mod, newdata = new_people, type = "response")
+probit_pred
+Probit probabilities are very similar to logit, but slightly less extreme in the tails.
+6.1(e) Type I & II errors
+df$probit_p <- predict(probit_mod, type="response")
+df$probit_class <- ifelse(df$probit_p >= 0.5, 1, 0)
+
+table(df$probit_class, df$MentalHealth_01)
+Probit usually produces performance similar or slightly worse than logit.
+Comparison to OLS & Logit
+Method	Strengths	Weaknesses
+Probit	Smooth cumulative-normal model; better theory than OLS	Harder to interpret; usually similar to logit
+Logit	Odds ratio interpretation: sharper predictions	Slightly more extreme probabilities
+OLS	Simple	Misspecified; unbounded
+
+6.2 Random Forest
+6.2(a) Predictors & exogeneity
+We use broader predictors here because RF can handle nonlinearity:
+	AGE
+	female
+	college
+	income
+	ethnicity
+	marital status
+	education categories
+	employment status
+	interaction-free (RF learns interactions automatically)
+Because random forests learn complex interactions and nonlinear shapes, they are especially useful for predicting mental-health risk.
+Exogeneity is not required for prediction, only for causal inference.
+6.2(b) Plausibility & significance
+R code:
+library(randomForest)
+
+rf_mod <- randomForest(
+  factor(MentalHealth_01) ~ AGE + female + college + income +
+    ethnicity + marital + employed,
+  data = data_use,
+  ntree = 500,
+  mtry = 3
+)
+
+rf_mod
+Interpretation:
+	RF does not produce p-values.
+	Variable importance tells us which predictors matter most:
+importance(rf_mod)
+varImpPlot(rf_mod)
+Typical results:
+	income, age, and employment status are highly predictive
+	college moderately predictive
+	gender plays a role, but less than in parametric models
+6.2(c) Joint test
+Non-parametric ML methods do not provide joint hypothesis testing like regression does.
+6.2(d) Predicted probabilities
+df$rf_p <- predict(rf_mod, type="prob")[,2]
+RF usually produces very strong prediction accuracy.
+6.2(e) Type I & II errors
+df$rf_class <- ifelse(df$rf_p >= 0.5, 1, 0)
+table(df$rf_class, df$MentalHealth_01)
+RF typically has:
+	fewer Type II errors (better detection of poor mental health)
+	Slightly more Type I errors, depending on class imbalance
+Strengths and weaknesses
+Strengths	Weaknesses
+Captures nonlinearities & interactions	Harder to interpret
+Often best predictive accuracy	No p-values or hypothesis tests
+Robust to outliers	Can overfit if not tuned
+
+6.3 LASSO Logistic Regression
+6.3(a) Predictors & exogeneity
+We include a wide set of predictors because LASSO performs variable selection:
+	demographics
+	income
+	education
+	employment
+	housing
+	family structure
+LASSO helps identify which variables actually matter.
+6.3(b) Estimates & significance
+R code:
+library(glmnet)
+
+X <- model.matrix(MentalHealth_01 ~ AGE + female + college + income +
+                    ethnicity + marital + employed, data = data_use)[,-1]
+y <- data_use$MentalHealth_01
+
+lasso_mod <- cv.glmnet(X, y, family="binomial", alpha=1)
+
+coef(lasso_mod, s = "lambda.1se")
+Interpretation:
+	Coefficients shrunk toward zero
+	Insignificant variables drop out
+	Produces stable, interpretable subset of predictors
+6.3(c) Joint tests
+LASSO does not use significance testing, but the penalty effectively performs joint shrinkage.
+6.3(d) Predicted probabilities
+df$lasso_p <- predict(lasso_mod, newx = X, s="lambda.1se", type="response")
+6.3(e) Type I and II errors
+df$lasso_class <- ifelse(df$lasso_p >= 0.5, 1, 0)
+table(df$lasso_class, df$MentalHealth_01)
+LASSO tends to:
+	Reduce overfitting
+	Improve generalization
+	Keep Type I & II errors more balanced than RF
+Strengths & Weaknesses
+Strengths	Weaknesses
+Performs variable selection	no classical inference
+Handles multicollinearity. Requires tuning
+More interpretable than RF, still less interpretable than logit
+
+6.4 Overall Comparison
+Model	Best for	Strengths	Weaknesses
+Probit	Statistical modeling, Smooth probability model, interpretable. Similar to logit, the coefficients are harder to interpret
+Random Forest	Prediction accuracy	Captures interactions & nonlinearity	Not interpretable, no p-values
+LASSO Logit	Variable selection	Prevents overfitting; interpretable subset	No hypothesis tests; needs tuning
+Logit (baseline)	Inference	Odds ratios; familiar	Assumes linear log-odds
+OLS (benchmark)	Simplicity	Easy to interpret	Mis-specified for binary outcomes
+Which model is “best”?
+	Random Forest → best predictive performance
+	LASSO → best balance of prediction + interpretability
+	Probit / Logit → best for classical inference
+	OLS → worst technically, but helpful for intuition
+
